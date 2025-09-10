@@ -1,0 +1,353 @@
+﻿@{
+    Layout = "~/Views/Shared/_Layout.cshtml";
+}
+
+<link rel="stylesheet" href="~/assets/vendors/simple-datatables/style.css">
+
+<div class="page-heading">
+    <div class="row">
+        <div class="col-6">
+            <h3>Tax List</h3>
+        </div>
+        <div class="col-6 text-end">
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addTaxModal">
+                <i class="bi bi-plus-lg"></i> Add Tax
+            </button>
+            <button type="button" class="btn btn-secondary" data-bs-toggle="modal" data-bs-target="#recycleTaxModal" onclick="loadDeletedTaxes()">
+                <i class="bi bi-recycle"></i> Recycle Bin
+            </button>
+
+        </div>
+    </div>
+</div>
+
+<section class="section">
+    <div class="card">
+        <div class="card-body">
+            <table class="table table-striped" id="taxTable">
+                <thead>
+                    <tr>
+                        <th>Tax Name</th>
+                        <th>Rate (%)</th>
+                        <th>Description</th>
+                        <th>Actions</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+</section>
+
+<!-- ✅ Add Tax Modal -->
+<div class="modal fade" id="addTaxModal" tabindex="-1" aria-labelledby="addTaxLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="addTaxLabel">Add New Tax</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+            </div>
+            <div class="modal-body">
+                <form id="addTaxForm">
+                    <div class="mb-3">
+                        <label for="addTaxName" class="col-form-label">Tax Name</label>
+                        <input type="text" class="form-control" id="addTaxName" required />
+                    </div>
+                    <div class="mb-3">
+                        <label for="addTaxValue" class="col-form-label">Rate (%)</label>
+                        <input type="number" step="0.01" class="form-control" id="addTaxValue" required />
+                    </div>
+                    <div class="mb-3">
+                        <label for="addTaxDescription" class="col-form-label">Description</label>
+                        <textarea class="form-control" id="addTaxDescription"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary" onclick="saveTax()">Save</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+<!-- Edit Tax Modal -->
+<div class="modal fade" id="editTaxModal" tabindex="-1" aria-labelledby="editTaxLabel" aria-hidden="true">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="editTaxLabel">Edit Tax</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <form id="editTaxForm">
+                    <input type="hidden" id="editTaxId" />
+                    <div class="mb-3">
+                        <label for="editTaxName" class="col-form-label">Tax Name</label>
+                        <input type="text" class="form-control" id="editTaxName" required />
+                    </div>
+                    <div class="mb-3">
+                        <label for="editTaxValue" class="col-form-label">Rate (%)</label>
+                        <input type="number" step="0.01" class="form-control" id="editTaxValue" required />
+                    </div>
+                    <div class="mb-3">
+                        <label for="editTaxDescription" class="col-form-label">Description</label>
+                        <textarea class="form-control" id="editTaxDescription"></textarea>
+                    </div>
+                </form>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
+                <button type="button" class="btn btn-primary" onclick="updateTax()">Update</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- ♻️ Recycle Bin Modal -->
+<div class="modal fade" id="recycleTaxModal" tabindex="-1" aria-labelledby="recycleTaxLabel" aria-hidden="true">
+    <div class="modal-dialog modal-lg">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="recycleTaxLabel">Recycle Bin - Deleted Taxes</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <table class="table table-striped" id="recycleTaxTable">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Tax Name</th>
+                            <th>Rate (%)</th>
+                            <th>Description</th>
+                            <th>Action</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+
+@section Scripts {
+    <script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+    <script src="~/assets/vendors/simple-datatables/simple-datatables.js"></script>
+    <script>
+        let taxDataTable; // global reference
+
+        function loadTaxes() {
+            $.ajax({
+                url: '/Lists/GetTaxes',
+                type: 'GET',
+                success: function (res) {
+                    if (res.status) {
+                        const rows = res.data.map(tax => [
+                            tax.id,
+                            tax.name,
+                            Number(tax.value).toFixed(2) + "%",
+                            tax.description ?? "",
+                            `
+                                <button class="btn btn-sm btn-primary" onclick="editTax(${tax.id})">Edit</button>
+                                <button class="btn btn-sm btn-danger" onclick="deleteTax(${tax.id})">Delete</button>
+                     
+                            `
+                        ]);
+
+                        if (taxDataTable) {
+                            // ✅ Clear old data & reload
+                            taxDataTable.rows().remove();
+                            taxDataTable.rows().add(rows);
+                            taxDataTable.update();
+                        } else {
+                            // ✅ Initialize datatable first time
+                            taxDataTable = new simpleDatatables.DataTable("#taxTable", {
+                                searchable: true,
+                                fixedHeight: true,
+                                perPage: 5,          // default rows per page
+                                perPageSelect: [5, 10, 20, 50],
+                                data: {
+                                    headings: ["ID", "Tax Name", "Rate (%)", "Description", "Actions"],
+                                    data: rows
+                                }
+                            });
+                        }
+                    } else {
+                        alert(res.message);
+                    }
+                },
+                error: function (xhr, status, error) {
+                    alert("Error: " + error);
+                }
+            });
+        }
+
+        function saveTax() {
+            var name = $("#addTaxName").val();
+            var value = $("#addTaxValue").val();
+            var description = $("#addTaxDescription").val();
+
+            if (!name.trim() || !value) {
+                alert("Please enter required fields.");
+                return;
+            }
+
+            $.ajax({
+                url: '/Lists/AddTax',
+                type: 'POST',
+                data: { name: name, value: value, description: description },
+                success: function (res) {
+                    if (res.status) {
+                        // ✅ Close modal
+                        var modalEl = document.getElementById("addTaxModal");
+                        var modal = bootstrap.Modal.getInstance(modalEl);
+                        modal.hide();
+
+                        $("#addTaxForm")[0].reset();
+                        location.reload();
+                    } else {
+                        alert(res.message);
+                    }
+                },
+                error: function (xhr, status, error) {
+                    alert("Error: " + error);
+                }
+            });
+        }
+
+        function editTax(id) {
+          // search all tbody rows and match first cell text to id
+          const rows = document.querySelectorAll("#taxTable tbody tr");
+          const target = Array.from(rows).find(r => r.cells.length && r.cells[0].innerText.trim() == String(id));
+
+          if (!target) {
+            alert("Tax not found");
+            return;
+          }
+
+          const catId = target.cells[0].innerText.trim();
+          const catName = target.cells[1].innerText.trim();
+          // remove % sign if present
+          const rawValue = target.cells[2].innerText.replace('%','').trim();
+          const catValue = rawValue === "" ? "" : parseFloat(rawValue);
+          const catDesc = target.cells[3].innerText.trim();
+
+          $("#editTaxId").val(catId);
+          $("#editTaxName").val(catName);
+          $("#editTaxValue").val(isNaN(catValue) ? "" : catValue);
+          $("#editTaxDescription").val(catDesc);
+
+          const modalEl = document.getElementById("editTaxModal");
+          const modal = new bootstrap.Modal(modalEl);
+          modal.show();
+        }
+
+        function updateTax() {
+          const id = $("#editTaxId").val();
+          const name = $("#editTaxName").val();
+          const value = $("#editTaxValue").val();
+          const description = $("#editTaxDescription").val();
+
+          if (!name.trim() || value === "") {
+            alert("Please enter all required fields.");
+            return;
+          }
+
+          $.post('/Lists/EditTax', { id, name, value, description })
+            .done(function(res) {
+              if (res.status) {
+                const modalEl = document.getElementById("editTaxModal");
+                const modal = bootstrap.Modal.getInstance(modalEl);
+                if (modal) modal.hide();
+                $("#editTaxForm")[0].reset();
+              location.reload();
+              } else alert(res.message);
+            })
+            .fail(function(xhr){ alert("Error: " + xhr.statusText); });
+        }
+
+        function deleteTax(id) {
+            if (!confirm("Are you sure you want to delete this tax?")) return;
+
+            $.ajax({
+                url: '/Lists/DeleteTax',
+                type: 'POST',
+                data: { id: id },
+                success: function (res) {
+                    if (res.status) {
+                        alert(res.message);
+                          location.reload();
+                    } else {
+                        alert(res.message);
+                    }
+                },
+                error: function (xhr, status, error) {
+                    alert("Error: " + error);
+                }
+            });
+        }
+
+        function loadDeletedTaxes() {
+            $.ajax({
+                url: '/Lists/GetDeletedTaxes',   // MVC endpoint
+                type: 'GET',
+                success: function (res) {
+                    const tbody = $("#recycleTaxTable tbody");
+                    tbody.empty();
+
+                    if (res.status && res.data.length > 0) {
+                        res.data.forEach(tax => {
+                            tbody.append(`
+                                <tr>
+                                    <td>${tax.id}</td>
+                                    <td>${tax.name}</td>
+                                    <td>${Number(tax.value).toFixed(2)}%</td>
+                                    <td>${tax.description ?? ""}</td>
+                                    <td>
+                                        <button class="btn btn-sm btn-success" onclick="restoreTax(${tax.id})">
+                                            Restore
+                                        </button>
+                                    </td>
+                                </tr>
+                            `);
+                        });
+                    } else {
+                        tbody.append(`
+                            <tr>
+                                <td colspan="5" class="text-center">No deleted taxes found.</td>
+                            </tr>
+                        `);
+                    }
+                },
+                error: function (xhr, status, error) {
+                    alert("Error: " + error);
+                }
+            });
+        }
+
+                 function restoreTax(id) {
+            $.ajax({
+                url: '/Lists/RestoreTax/' + id,  // MVC endpoint
+                type: 'POST',
+                success: function (res) {
+                    if (res.status) {
+                        alert(res.message);
+                        loadDeletedTaxes(); // refresh recycle bin
+                       location.reload();       // refresh main table
+                    } else {
+                        alert(res.message);
+                    }
+                },
+                error: function (xhr, status, error) {
+                    alert("Error: " + error);
+                }
+            });
+        }
+
+
+
+        document.addEventListener("DOMContentLoaded", loadTaxes);
+    </script>
+}
